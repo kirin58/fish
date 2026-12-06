@@ -17,8 +17,8 @@
   const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
   let w=1,h=1,time=0,last=0,view="studio",tool="hand",setting="studio",pattern=0,count=1;
   let yaw=.42,pitch=.51,targetYaw=yaw,targetPitch=pitch,zoom=1,targetZoom=1,focus=0,targetFocus=0;
-  let replay=-1,drag=null,lastDash=-10,activeFish=0;
-  const fish=Array.from({length:3},(_,i)=>({x:0,y:0,offsetX:0,offsetY:0,phase:i*2.14,style:0,energy:0,touch:0,touchX:0,yaw:0,index:i,scale:1,size:1}));
+  let replay=-1,drag=null,lastDash=-10,activeFish=0,material="yarn";
+  const fish=Array.from({length:3},(_,i)=>({x:0,y:0,offsetX:0,offsetY:0,phase:i*2.14,style:0,energy:0,touch:0,touchX:0,spring:0,velocity:0,yaw:0,index:i,scale:1,size:1}));
   let visible=[],pellets=[],rings=[],wake=[];
   const randSeed=n=>{const x=Math.sin(n*52.27+6.8)*41370;return x-Math.floor(x);};
   function select(group,value){
@@ -55,7 +55,22 @@
   resize();new ResizeObserver(resize).observe(stage);
   bind("setting",value=>{setting=value;stage.classList.toggle("tank",value==="tank");say(value==="tank"?"เปิดตู้ปลา":"เปิดสตูดิโอ");});
   const hints={hand:"ลากตัวปลาเพื่อย้าย · ลากที่ว่างเพื่อหมุน",comb:"ลากแปรงบนตัวปลาเพื่อสางไหมพรม",finger:"แตะหรือลูบตัวปลาเพื่อกดไหมพรม",food:"แตะตำแหน่งที่ต้องการโยนอาหาร"};
-  bind("tool",value=>{tool=value;stage.dataset.tool=value;el("hint").textContent=hints[value];say(hints[value]);});
+  function toolHint(){
+    if(material==="jelly"&&tool==="finger")return "แตะหรือลูบตัวปลาให้เจลลี่เด้ง";
+    if(material==="jelly"&&tool==="comb")return "ลากแปรงบนตัวปลาให้ผิวเจลลี่กระเพื่อม";
+    return hints[tool];
+  }
+  function kick(f,v){if(material==="jelly")f.velocity=clamp(f.velocity+v,-2.8,2.8);}
+  bind("material",value=>{
+    material=value;const jelly=value==="jelly";
+    el("materialName").textContent=jelly?"Jelly":"Plush";
+    el("fishTitle").textContent=jelly?"ปลาคาร์ฟเจลลี่":"ปลาคาร์ฟไหมพรม";
+    el("detailView").textContent=jelly?"ซูมเนื้อเจลลี่":"ซูมลายถัก";
+    syncReplayButton();
+    el("hint").textContent=toolHint();fish.forEach(f=>{f.spring=0;f.velocity=jelly?1.7:0;f.touch=0;});
+    say("เลือก"+el("fishTitle").textContent);
+  });
+  bind("tool",value=>{tool=value;stage.dataset.tool=value;el("hint").textContent=toolHint();say(toolHint());});
   bind("patterns",value=>{pattern=Number(value);fish.forEach((f,i)=>f.style=(pattern+i)%pal.length);el("patternTag").textContent=pal[pattern][0];say("เลือกลาย "+pal[pattern][0]);});
   bind("count",value=>{count=Number(value);activeFish=Math.min(activeFish,count-1);say("ปลา "+count+" ตัว");});
   function chooseView(v){view=v;
@@ -64,12 +79,19 @@
   }
   el("view").onchange=e=>chooseView(e.target.value);
   function dash(){
-    lastDash=time;fish.slice(0,count).forEach((f,i)=>{f.energy=2.4;f.offsetX-=.035*(i+1);});
+    lastDash=time;fish.slice(0,count).forEach((f,i)=>{f.energy=2.4;kick(f,-2.1);f.offsetX-=.035*(i+1);});
     el("dash").classList.add("running");say("ปลาพุ่งว่าย");
   }
   el("dash").onclick=dash;
-  function stopReplay(){replay=-1;crew.hidden=true;el("replayStatus").hidden=true;el("replay").setAttribute("aria-pressed","false");el("replay").lastElementChild.textContent="ดูการถัก";}
-  el("replay").onclick=()=>{if(replay>=0){stopReplay();return;}replay=time;chooseView("studio");crew.hidden=false;el("replayStatus").hidden=false;el("replay").setAttribute("aria-pressed","true");el("replay").lastElementChild.textContent="หยุดรีเพลย์";say("รีเพลย์จำลองการถักโดย Codex ห้าบทบาท");};
+  function syncReplayButton(){
+    const button=el("replay"),playing=replay>=0,jelly=material==="jelly";
+    const label=playing?"หยุดรีเพลย์":jelly?"ดูการขึ้นรูป":"ดูการถัก";
+    button.lastElementChild.textContent=label;button.setAttribute("aria-label",label);
+    button.dataset.compact=playing?"หยุด":jelly?"ขึ้นรูป":"ดูการถัก";
+    button.setAttribute("aria-pressed",String(playing));
+  }
+  function stopReplay(){replay=-1;crew.hidden=true;el("replayStatus").hidden=true;syncReplayButton();}
+  el("replay").onclick=()=>{if(replay>=0){stopReplay();return;}replay=time;chooseView("studio");crew.hidden=false;el("replayStatus").hidden=false;syncReplayButton();say("รีเพลย์จำลองการสร้างปลาโดย Codex ห้าบทบาท");};
   function spawnFood(x,y){if(pellets.length>=10)pellets.shift();pellets.push({x,y,age:0,seed:time});rings.push({x,y,age:0,color:"139,97,37"});say("โยนอาหารแล้ว");}
   function getPoint(e){const r=canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};}
   function localTouch(f,p){
@@ -83,13 +105,13 @@
     }
   }
   function pet(f,p){
-    f.touchX=clamp(localTouch(f,p),-1.68,1.7);f.touch=tool==="comb"?.09:-.18;f.energy=Math.max(f.energy,.44);
+    kick(f,tool==="finger"?-.78:.41);f.touchX=clamp(localTouch(f,p),-1.68,1.7);f.touch=tool==="comb"?.09:-.18;f.energy=Math.max(f.energy,.44);
     if(!wake.length||time-wake[wake.length-1].born>.065)wake.push({x:p.x,y:p.y,born:time,finger:tool==="finger"});
   }
   canvas.addEventListener("pointerdown",e=>{
     if(drag)return;canvas.focus({preventScroll:true});const p=getPoint(e);
     if(tool==="food"){spawnFood(p.x,p.y);return;}
-    const f=hitTest(p);if(f)activeFish=f.index;
+    const f=hitTest(p);if(f){activeFish=f.index;kick(f,-1.2);}
     drag={id:e.pointerId,p,f,mode:!f?"orbit":tool};canvas.setPointerCapture(e.pointerId);
     if(f&&(tool==="finger"||tool==="comb"))pet(f,p);
   });
@@ -101,7 +123,7 @@
     else pet(f,p);
     drag.p=p;
   });
-  function release(e){if(drag?.id===e.pointerId)drag=null;}
+  function release(e){if(drag?.id===e.pointerId){if(drag.f)kick(drag.f,2.1);drag=null;}}
   canvas.addEventListener("pointerup",release);canvas.addEventListener("pointercancel",release);canvas.addEventListener("lostpointercapture",release);
   canvas.addEventListener("keydown",e=>{
     const f=fish[activeFish];switch(e.key.toLowerCase()){
@@ -140,10 +162,11 @@
         const step=1-Math.exp(-dt*3.8);f.offsetX=smooth(f.offsetX,(follow.x-mouthX-homeX)/w,step);f.offsetY=smooth(f.offsetY,(follow.y-mouthY-homeY)/h,step);
         f.energy=Math.max(f.energy,.84);
         if(Math.hypot(homeX+f.offsetX*w+mouthX-follow.x,homeY+f.offsetY*h+mouthY-follow.y)<Math.max(12,f.size*.12)){
-          rings.push({x:follow.x,y:follow.y,age:0,color:"72,122,99"});pellets.shift();say("ปลางับอาหารแล้ว");
+          rings.push({x:follow.x,y:follow.y,age:0,color:"72,122,99"});pellets.shift();kick(f,2.3);say("ปลางับอาหารแล้ว");
         }
       }else if(!hold){const decay=Math.exp(-dt*.95);f.offsetX*=decay;f.offsetY*=decay;}
       f.x=homeX+f.offsetX*w;f.y=homeY+f.offsetY*h;
+      f.velocity+=(-130*f.spring-4.8*f.velocity)*dt;f.spring=clamp(f.spring+dt*f.velocity,-.29,.29);
       f.energy*=Math.exp(-dt*1.65);f.touch*=Math.exp(-dt*3.8);
     }
     if(time-lastDash>1.1)el("dash").classList.remove("running");
@@ -153,6 +176,9 @@
   function backdrop(){
     const key=[w,h,setting].join("/");if(key===sceneryKey)return scenery;
     sceneryKey=key;const c=document.createElement("canvas");c.width=Math.round(w);c.height=Math.round(h);const g=c.getContext("2d");
+    const wash=setting==="tank"?g.createLinearGradient(0,0,w*.40,h):g.createRadialGradient(w*.32,h*.22,0,w*.32,h*.22,w*.85);
+    const stops=setting==="tank"?[[0,"#c3e2d7"],[.42,"#8ebcb0"],[1,"#406c66"]]:[[0,"#fcfaf3"],[.53,"#eeede3"],[1,"#d7dece"]];
+    stops.forEach(([offset,color])=>wash.addColorStop(offset,color));g.fillStyle=wash;g.fillRect(0,0,w,h);
     if(setting==="tank"){
       for(let i=0;i<7;i++){
         g.beginPath();const x=(i/7-.16)*w;g.moveTo(x,0);g.lineTo(x+w*.09,0);g.lineTo(x+w*.38,h);g.lineTo(x+w*.17,h);g.closePath();
@@ -194,17 +220,17 @@
   function replayFrame(){
     if(replay<0)return 1;
     const elapsed=time-replay,idx=Math.min(4,Math.floor(elapsed/1.65));
-    if(elapsed>=8.3){stopReplay();say("ถักและตรวจปลาเสร็จแล้ว");return 1;}
+    if(elapsed>=8.3){stopReplay();say("สร้างและตรวจปลาเสร็จแล้ว");return 1;}
     const coords=[[.22,.49],[.53,.36],[.78,.56],[.64,.79],[.33,.75]];
     crewMarks.forEach((mark,i)=>{const [x,y]=coords[i];mark.style.left=(x*100+1.2*Math.sin(time+i))+"%";mark.style.top=(y*100+1.1*Math.cos(time*.8+i))+"%";mark.classList.toggle("active",idx===i);});
-    el("replayStatus").textContent="รีเพลย์ · "+crewNames[idx]+" · "+labels[idx];
+    el("replayStatus").textContent="รีเพลย์ · "+crewNames[idx]+" · "+(material==="jelly"&&idx===1?"เทเจลลี่ลงพิมพ์":material==="jelly"&&idx===4?"ตรวจปลาที่ขึ้นรูปเสร็จ":labels[idx]);
     return clamp((elapsed-1.25)/2.55,0,1);
   }
   function frame(stamp){
     requestAnimationFrame(frame);if(document.hidden){last=stamp;return;}
     if(last&&stamp-last<1000/40)return;
     const dt=Math.min(.06,(stamp-(last||stamp))/1000);last=stamp;time+=dt;
-    animateFish(dt);background(dt);draw({w,h,time:reduced?time*.35:time,fish:visible,progress:replayFrame()});
+    animateFish(dt);background(dt);draw({w,h,time:reduced?time*.35:time,fish:visible,progress:replayFrame(),jelly:material==="jelly",backdrop:backdrop()});
   }
   requestAnimationFrame(frame);
 })();

@@ -14,19 +14,21 @@
   <header class="mast">
     <div class="brand"><canvas id="brandmark" width="80" height="80" aria-hidden="true"></canvas><span>Koi Atelier</span></div>
     <nav aria-label="บรรยากาศ" id="setting" class="segments"><button data-value="studio" aria-pressed="true">สตูดิโอ</button><button data-value="tank" aria-pressed="false">ตู้ปลา</button></nav>
-    <button id="replay" class="replay" aria-pressed="false"><span aria-hidden="true">↻</span> <span>ดูการถัก</span></button>
+    <button id="replay" class="replay" aria-pressed="false" aria-label="ดูการถัก" data-compact="ดูการถัก"><span aria-hidden="true">↻</span> <span>ดูการถัก</span></button>
   </header>
   <section id="stage" aria-label="สตูดิโอปลาคาร์ฟสามมิติ">
     <canvas id="water" aria-hidden="true"></canvas><canvas id="scene" tabindex="0" aria-label="ปลาคาร์ฟสามมิติ ลากปลาเพื่อย้าย ลากพื้นที่ว่างเพื่อหมุน หรือใช้ปุ่มลูกศรเพื่อหมุน กด F เพื่อให้อาหาร"></canvas>
-    <div class="titleblock"><div class="eyebrow"><i></i> CODEX STUDIO</div><h1>Plush <em>Koi</em></h1><p>ปลาคาร์ฟไหมพรม</p></div>
-    <div id="viewControl"><label for="view">มุมมอง</label><select id="view"><option value="studio">สามมิติ</option><option value="top">ด้านบน</option><option value="belly">ใต้ท้อง</option><option value="head">หัวปลา</option><option value="crochet">ซูมลายถัก</option></select></div>
+    <div class="titleblock"><div class="eyebrow"><i></i> CODEX STUDIO</div><h1><span id="materialName">Plush</span> <em>Koi</em></h1><p id="fishTitle">ปลาคาร์ฟไหมพรม</p>
+      <div class="material-switch" id="material" role="group" aria-label="วัสดุของปลา"><button data-value="yarn" aria-pressed="true"><i class="yarn-chip" aria-hidden="true"></i>ไหมพรม</button><button data-value="jelly" aria-pressed="false"><i class="jelly-chip" aria-hidden="true"></i>เจลลี่</button></div>
+    </div>
+    <div id="viewControl"><label for="view">มุมมอง</label><select id="view"><option value="studio">สามมิติ</option><option value="top">ด้านบน</option><option value="belly">ใต้ท้อง</option><option value="head">หัวปลา</option><option value="crochet" id="detailView">ซูมลายถัก</option></select></div>
     <div class="pattern-tag"><i></i><span id="patternTag">Sanke</span></div>
     <div id="crew" hidden></div><div id="replayStatus" hidden></div>
     <div class="stagebar"><span class="hint" id="hint">ลากตัวปลาเพื่อย้าย · ลากที่ว่างเพื่อหมุน</span><button class="dash" id="dash"><span aria-hidden="true">ϟ</span> Dash</button></div>
   </section>
   <section class="bench" aria-label="เครื่องมือเล่นกับปลา">
     <fieldset class="tools"><legend>เล่นกับปลา</legend><div class="choices" id="tool"><button aria-pressed="true" data-value="hand"><i data-icon="hand"></i>จับ</button><button aria-pressed="false" data-value="comb"><i data-icon="comb"></i>แปรง</button><button aria-pressed="false" data-value="finger"><i data-icon="finger"></i>ลูบ</button><button aria-pressed="false" data-value="food"><i data-icon="food"></i>อาหาร</button></div></fieldset>
-    <fieldset class="patterns"><legend>ลายไหมพรม</legend><div id="patterns" class="swatches"></div></fieldset>
+    <fieldset class="patterns"><legend>ลายปลา</legend><div id="patterns" class="swatches"></div></fieldset>
     <fieldset class="school"><legend>จำนวนปลา</legend><div class="choices" id="count"><button data-value="1" aria-pressed="true">1</button><button data-value="2" aria-pressed="false">2</button><button data-value="3" aria-pressed="false">3</button></div></fieldset>
   </section>
   <p id="status" class="sr" role="status" aria-live="polite"></p>
