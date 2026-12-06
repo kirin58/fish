@@ -1,6 +1,6 @@
 "use strict";
 const KoiModel = (() => {
-  const pi = Math.PI, tau = 2*pi;
+  const pi = Math.PI, tau = 2*pi, vertexSize=15;
   const add = (a,b) => a.map((v,i)=>v+b[i]);
   const sub = (a,b) => a.map((v,i)=>v-b[i]);
   const mul = (a,s) => a.map(v=>v*s);
@@ -18,14 +18,14 @@ const KoiModel = (() => {
     return unit(cross(sub(body(u,a+.003),body(u,a-.003)),sub(body(u+.0003,a),body(u-.0003,a))));
   }
   function fishGeometry(){
-    const vertices=[], indices=[], wires=[], samples=[], fins=[];
-    function point(p,n,u=0,a=0,kind=0,shade=1,s=0,t=0){
-      vertices.push(...p,...n,u,a,kind,shade,s,t);
-      return vertices.length/12-1;
+    const vertices=[], indices=[], wires=[], samples=[], fins=[], pile=[], distantStitches=[];
+    function point(p,n,u=0,a=0,kind=0,shade=1,s=0,t=0,tangent=[1,0,0]){
+      vertices.push(...p,...n,u,a,kind,shade,s,t,...tangent);
+      return vertices.length/vertexSize-1;
     }
     function quad(a,b,c,d){indices.push(a,b,c,a,c,d);}
     function grid(cols,rows,make,wire=false){
-      const begin=vertices.length/12, stride=cols+1;
+      const begin=vertices.length/vertexSize, stride=cols+1;
       for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++)make(i/cols,j/rows);
       for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
         const k=begin+j*stride+i;
@@ -34,16 +34,20 @@ const KoiModel = (() => {
       }
     }
     function tube(path,radius,props,ref=[1,0,0],sides=5){
-      const start=vertices.length/12;
+      const start=vertices.length/vertexSize;
       path.forEach((p,i)=>{
         const tangent=unit(sub(path[Math.min(path.length-1,i+1)],path[Math.max(0,i-1)]));
         let axis=unit(cross(tangent,ref));
         if(Math.hypot(...axis)<.5)axis=unit(cross(tangent,[0,0,1]));
         const up=unit(cross(tangent,axis));
         for(let j=0;j<=sides;j++){
-          const angle=j/sides*tau, n=add(mul(axis,Math.cos(angle)),mul(up,Math.sin(angle)));
+          const arc=i/(path.length-1), angle=j/sides*tau;
+          const textile=props[2]===1||props[2]===10||props[2]===12;
+          const twist=textile?arc*tau*.58:0;
+          const phi=angle+twist, n=add(mul(axis,Math.cos(phi)),mul(up,Math.sin(phi)));
+          const lobe=textile?.92+.08*Math.cos(3*angle):1;
           const r=typeof radius==="function"?radius(i/(path.length-1)):radius;
-          point(add(p,mul(n,r)),n,...props,i/(path.length-1),j/sides);
+          point(add(p,mul(n,r*lobe)),n,...props,arc,phi/tau,tangent);
         }
         if(i>0)for(let j=0;j<sides;j++){
           const k=start+i*(sides+1)+j;
@@ -67,13 +71,36 @@ const KoiModel = (() => {
         for(let k=0;k<9;k++){
           const t=k/8, corner=Math.abs(2*t-1);
           const uu=u+(.40-.87*Math.pow(corner,1.27))/rows;
-          const aa=a+((t-.5)*.96+shift)*tau/count;
-          const lift=.014+.027*Math.sin(pi*t)+.006*Math.sin(tau*t);
+          const aa=a+((t-.5)*1.09-.066*Math.sin(tau*t)+shift)*tau/count;
+          const lift=.013+.033*Math.sin(pi*t)+.011*Math.sin(tau*t);
           path.push(add(body(uu,aa),mul(surfaceNormal(uu,aa),lift)));
         }
         const r=Math.min(.034, .25*(body(u,pi/2)[2]*tau/count+.02));
-        tube(path,t=>r*(.81+.19*Math.sin(pi*t)),[u,a,1,shade],surfaceNormal(u,a),5);
-        samples.push({p:body(u,a),n:surfaceNormal(u,a),u,a,shade});
+        const normal=surfaceNormal(u,a);
+        const tubeStart=vertices.length/vertexSize;
+        tube(path,t=>r*(.82+.18*Math.sin(pi*t)),[u,a,1,shade],normal,7);
+        // At school distance, a loop projects to a few pixels. Reuse alternate
+        // axial rings and five angular spans of the very same vertex buffer.
+        const profile=[0,1,3,4,6,7];
+        for(let ring=0;ring<8;ring+=2)for(let span=0;span<profile.length-1;span++){
+          const lo=tubeStart+ring*8+profile[span],hi=tubeStart+ring*8+profile[span+1];
+          distantStitches.push(lo,hi,hi+16,lo,hi+16,lo+16);
+        }
+        // Loose staple fibers bend along the yarn and lift briefly off the surface.
+        for(let strand=0;strand<3;strand++){
+          const seed=i*179+j*7+strand, noise=k=>Math.abs(hash(seed+k));
+          const k=1+Math.floor(noise(13)*6), tangent=unit(sub(path[k+1],path[k-1]));
+          const side=unit(cross(normal,tangent));
+          const root=add(path[k],mul(normal,r*(.61+.33*noise(21))));
+          const direction=add(mul(tangent,noise(25)>.5?1:-1),mul(side,(noise(41)-.5)*1.1));
+          const sweep=mul(unit(direction),.028+.049*noise(58)),lift=.012+.032*noise(71);
+          const fiber=Array.from({length:5},(_,l)=>{
+            const v=l/4;
+            return add(add(root,mul(sweep,v)),mul(normal,lift*(Math.sin(pi*v*.89)+v*.16)));
+          });
+          pile.push({fiber,normal,u,a,shade:.85+.15*noise(12),tier:strand});
+        }
+        samples.push({p:body(u,a),n:normal,u,a,shade,path,r});
       }
     }
     const stitchesEnd=indices.length;
@@ -97,7 +124,7 @@ const KoiModel = (() => {
         if(n.reduce((d,x,i)=>d+x*(surface(t,a)[i]-(mid[i]+opp[i])/2),0)<0)n=mul(n,-1);
         point(surface(t,a),n,t,a,kind,.98,t,v);
       });
-      fins.push({surface,kind});
+      fins.push({surface,kind,along,normal,width});
       for(let j=0;j<15;j++){
         const a=(j+.5)/15*tau;
         const path=Array.from({length:10},(_,k)=>{const t=k/9;return surface(.045+(.83+.08*Math.cos(a))*t,a+.20*(1-t)*Math.sin(a));});
@@ -134,17 +161,53 @@ const KoiModel = (() => {
     }
     const mouth=Array.from({length:13},(_,i)=>{const s=i/12*2-1;return[-1.708+.064*s*s,-.055+.04*s*s,.147*s];});
     tube(mouth,.016,[0,0,7,1],[0,1,0],6);
-    return {vertices:new Float32Array(vertices),indices,wires,samples,fins,shellEnd,stitchesEnd};
+    const featuresEnd=indices.length;
+    // A bound edge and continuous scalloped rounds lace across the lengthwise rays.
+    for(const {surface,width,along} of fins){
+      const rimPath=[];
+      for(let j=0;j<=26;j++)rimPath.push(surface(.025+.95*j/26,0));
+      for(let j=26;j>=0;j--)rimPath.push(surface(.025+.95*j/26,pi));
+      rimPath.push(rimPath[0]);
+      tube(rimPath,.013+width*.018,[.80,0,10,.96],unit(cross(along,[0,1,0])),6);
+      const rounds=Math.max(6,Math.round(Math.hypot(...along)*11));
+      for(let k=1;k<rounds;k++){
+        const t=k/rounds;
+        const row=Array.from({length:41},(_,j)=>{
+          const a=tau*j/40;
+          const serration=.018*Math.cos(a*8+k*pi);
+          return surface(t+serration,a);
+        });
+        tube(row,.008+width*.013,[t,k,12,.95],along,5);
+      }
+    }
+    const knitEnd=indices.length;
+    const pileEnds=[];
+    for(let tier=0;tier<3;tier++){
+      for(const item of pile){
+        if(item.tier!==tier)continue;
+        const {fiber,normal,u,a,shade}=item,base=vertices.length/vertexSize;
+        fiber.forEach((p,i)=>{
+          const dir=unit(sub(fiber[Math.min(i+1,4)],fiber[Math.max(0,i-1)]));
+          for(const side of [-1,1])point(p,normal,u,a,11,shade,i/4,side,dir);
+          if(i)quad(base+i*2-2,base+i*2-1,base+i*2+1,base+i*2);
+        });
+      }
+      pileEnds.push(indices.length);
+    }
+    const distantStart=indices.length;
+    for(const index of distantStitches)indices.push(index);
+    return {vertices:new Float32Array(vertices),indices,wires,samples,fins,shellEnd,stitchesEnd,featuresEnd,knitEnd,pileEnds,distantStart};
   }
   const vertexShader = `
-    attribute vec3 position, normal;
+    attribute vec3 position, normal, fiberTangent;
     attribute vec2 skinUV, yarnUV;
     attribute vec2 material;
     uniform mat3 orient;
     uniform vec2 scaleXY, center;
     uniform float clock, phase, activity, layer;
     uniform vec3 touch;
-    uniform float bounce;
+    uniform float bounce, pixelScale;
+    varying vec3 vt;
     varying vec3 vn; varying vec2 uv, yarn; varying float kind, tone, along;
     void main(){
       vec3 p=position;
@@ -158,6 +221,13 @@ const KoiModel = (() => {
       p.z+=(.24+activity*.29)*t*t*sin(wave-3.3*t);
       p.y+=.055*t*t*cos(wave-3.3*t);
       vec3 q=orient*p;
+      vt=orient*fiberTangent;
+      if(material.x>10.5 && material.x<11.5){
+        vec2 d=vt.xy;
+        vec2 edge=vec2(-d.y,d.x)/max(.02,length(d));
+        float radius=max(.00125,.54/max(12.,pixelScale));
+        q.xy+=edge*yarnUV.y*radius*(1.-.72*yarnUV.x);
+      }
       gl_Position=vec4(q.xy*scaleXY+center,clamp(-q.z*.09+layer,-.95,.95),1.);
       vn=normalize(orient*(normal*vec3(1.-flex*.60,1.+flex,1.-flex*.35))); uv=skinUV; yarn=yarnUV; kind=material.x; tone=material.y; along=position.x;
     }`;
@@ -166,7 +236,8 @@ const KoiModel = (() => {
     varying vec3 vn; varying vec2 uv, yarn; varying float kind, tone, along;
     uniform float style, build, wire, gel;
     uniform vec2 resolution;
-    uniform sampler2D scenery;
+    uniform sampler2D scenery, yarnRelief;
+    varying vec3 vt;
     float sq(float x){return x*x;}
     vec3 colorAt(float u, float a){
       float side=cos(a);
@@ -227,7 +298,12 @@ const KoiModel = (() => {
         if(fin)c=style>3.5?vec3(1.,.80,.37):mix(vec3(.86,.52,.43),vec3(.94,.98,.94),smoothstep(.03,.66,uv.x));
         gl_FragColor=vec4(gelatin(c,n,diffuse,fin),1.);return;
       }
-      if(kind<.5)c*=.79;
+      if(kind>10.5&&kind<11.5){
+        float opacity=(.17+.49*sqrt(max(0.,1.-abs(n.z))))*sin(.38+2.66*yarn.x);
+        c=mix(c,vec3(.97,.94,.84),.20+.13*diffuse);
+        gl_FragColor=vec4(c*(.81+.22*diffuse),opacity);return;
+      }
+      if(kind<.5)c*=.70;
       if(kind<.5 && build<.999 && along>mix(-2.05,2.75,build))c=vec3(.71,.75,.68);
       if(kind>1.5&&kind<3.5){
         c=vec3(.985,.945,.82);
@@ -242,13 +318,25 @@ const KoiModel = (() => {
       }
       if(kind>4.5)c=kind<5.5?vec3(1.):kind<6.5?vec3(.96,.9,.76):vec3(.40,.24,.18);
       if(kind>7.5)c=kind<8.5?vec3(.57,.396,.22):vec3(.74,.59,.44);
+      bool isTrim=kind>9.5;
+      if(isTrim){
+        float red=(1.-smoothstep(.04,.54,uv.x))*(.35+.17*cos(uv.y));
+        c=mix(vec3(.94,.876,.72),style>3.5?vec3(.95,.66,.28):vec3(.82,.31,.19),red);
+      }
       float strand=1.;
-      if(kind>.5&&kind<1.5){
-        float ply=yarn.x*5.8+yarn.y*2.1;
-        float cord=.5+.5*cos(6.283*ply);
-        float fibers=sin(6.283*(ply*3.+yarn.x*1.5));
-        strand=.86+.15*cord+.018*fibers;
-        c+=vec3(.050,.042,.031)*pow(cord,3.)*diffuse;
+      if((kind>.5&&kind<1.5)||isTrim){
+        // Mipmapped tangent-space relief keeps the separate plies tactile at macro
+        // scale and averages fine wool fibers smoothly when the fish swims away.
+        vec2 coords=vec2(yarn.x*(isTrim?8.:1.),yarn.y);
+        vec4 yarnMap=texture2D(yarnRelief,coords);
+        vec3 axis=vt-n*dot(vt,n);axis/=max(length(axis),.01);
+        vec3 bitangent=normalize(cross(n,axis));
+        n=normalize(n+axis*(yarnMap.r*2.-1.)*.90+bitangent*(yarnMap.g*2.-1.)*.91);
+        diffuse=max(0.,dot(n,light));
+        fill=max(0.,dot(n,normalize(vec3(.7,-.25,.7))));
+        strand=.67+.38*yarnMap.b;
+        float sheen=pow(max(0.,1.-abs(dot(axis,normalize(light+vec3(0.,0.,1.))))),3.);
+        c+=vec3(.083,.070,.050)*sheen*yarnMap.a*(.35+.65*diffuse);
       }
       float shade=.65+.36*diffuse+.065*fill;
       float fuzz=.043*pow(1.-abs(n.z),2.);
@@ -272,33 +360,53 @@ const KoiModel = (() => {
     gl.attachShader(prog,shaders(gl,gl.VERTEX_SHADER,vertexShader));gl.attachShader(prog,shaders(gl,gl.FRAGMENT_SHADER,fragmentShader));gl.linkProgram(prog);
     if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
     gl.useProgram(prog);
-    const index32=model.vertices.length/12>65535;
+    const index32=model.vertices.length/vertexSize>65535;
     const indexed=!index32||!!gl.getExtension("OES_element_index_uint");
     const indexType=index32?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT;
     const vb=gl.createBuffer(),ib=gl.createBuffer(),wireBuffer=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,vb);
     // WebGL1 also supports the full model on devices with only 16-bit indices.
-    const expanded=indexed?model.vertices:new Float32Array(model.indices.length*12);
-    if(!indexed)model.indices.forEach((id,i)=>expanded.set(model.vertices.subarray(id*12,id*12+12),i*12));
+    const expanded=indexed?model.vertices:new Float32Array(model.indices.length*vertexSize);
+    if(!indexed)model.indices.forEach((id,i)=>expanded.set(model.vertices.subarray(id*vertexSize,(id+1)*vertexSize),i*vertexSize));
     gl.bufferData(gl.ARRAY_BUFFER,expanded,gl.STATIC_DRAW);
-    const layout=[["position",3,0],["normal",3,3],["skinUV",2,6],["material",2,8],["yarnUV",2,10]].map(([name,size,offset])=>[gl.getAttribLocation(prog,name),size,offset]);
+    const layout=[["position",3,0],["normal",3,3],["skinUV",2,6],["material",2,8],["yarnUV",2,10],["fiberTangent",3,12]].map(([name,size,offset])=>[gl.getAttribLocation(prog,name),size,offset]);
     function attributes(){
-      for(const [loc,size,offset] of layout){gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,48,offset*4);
+      for(const [loc,size,offset] of layout){gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,vertexSize*4,offset*4);
       }
     }
     attributes();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
     if(indexed)gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,index32?new Uint32Array(model.indices):new Uint16Array(model.indices),gl.STATIC_DRAW);
-    const wireVertices=new Float32Array(model.wires.length*12);
-    model.wires.forEach((id,i)=>wireVertices.set(model.vertices.subarray(id*12,id*12+12),i*12));
+    const wireVertices=new Float32Array(model.wires.length*vertexSize);
+    model.wires.forEach((id,i)=>wireVertices.set(model.vertices.subarray(id*vertexSize,(id+1)*vertexSize),i*vertexSize));
     gl.bindBuffer(gl.ARRAY_BUFFER,wireBuffer);gl.bufferData(gl.ARRAY_BUFFER,wireVertices,gl.STATIC_DRAW);
-    const un={};for(const name of ["orient","scaleXY","center","clock","phase","activity","layer","style","build","wire","touch","bounce","gel","resolution","scenery"])un[name]=gl.getUniformLocation(prog,name);
+    const un={};for(const name of ["orient","scaleXY","center","clock","phase","activity","layer","style","build","wire","touch","bounce","gel","resolution","scenery","yarnRelief","pixelScale"])un[name]=gl.getUniformLocation(prog,name);
     gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.clearColor(0,0,0,0);
     const texture=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([240,239,226,255]));
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.uniform1i(un.scenery,0);
+    // Tile an analytically generated triple-ply cord. Slopes encode lighting,
+    // groove depth supplies occlusion, and finer ridges follow the ply's twist.
+    const textureSize=256,relief=new Uint8Array(textureSize*textureSize*4);
+    for(let y=0;y<textureSize;y++)for(let x=0;x<textureSize;x++){
+      const u=x/textureSize,v=y/textureSize;
+      const braid=tau*(3*v-2*u), crown=.5+.5*Math.cos(braid);
+      const micro=tau*(39*v-25*u)+1.15*Math.sin(braid);
+      const groove=Math.sin(braid)*(.43+.32*(1-crown));
+      const filaments=Math.sin(micro)*.105+Math.sin(micro*2+Math.sin(braid))*.046;
+      const idx=(y*textureSize+x)*4;
+      relief[idx]=Math.round(127.5*(1+groove*.54+filaments*.74));
+      relief[idx+1]=Math.round(127.5*(1-groove-filaments));
+      relief[idx+2]=Math.round(255*(.42+.55*Math.sqrt(crown)+.03*Math.cos(micro)));
+      relief[idx+3]=Math.round(255*(.5+.5*Math.cos(micro)));
+    }
+    const cordTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,cordTexture);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,textureSize,textureSize,0,gl.RGBA,gl.UNSIGNED_BYTE,relief);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.generateMipmap(gl.TEXTURE_2D);
+    gl.uniform1i(un.yarnRelief,1);gl.activeTexture(gl.TEXTURE0);
     let cachedBackdrop=null;
     function drawRange(start,end){
       if(indexed)gl.drawElements(gl.TRIANGLES,end-start,indexType,start*(index32?4:2));else gl.drawArrays(gl.TRIANGLES,start,end-start);
@@ -314,11 +422,19 @@ const KoiModel = (() => {
       fish.forEach((f,i)=>{
         gl.uniformMatrix3fv(un.orient,false,f.matrix);gl.uniform2f(un.center,f.x/w*2-1,1-f.y/h*2);
         gl.uniform2f(un.scaleXY,f.size/w*2,f.size/h*2);gl.uniform1f(un.phase,f.phase);gl.uniform3f(un.touch,f.touchX||0,f.touch||0,time*9.);
-        gl.uniform1f(un.bounce,jelly?f.spring:0);gl.uniform1f(un.activity,f.energy);gl.uniform1f(un.style,f.style);gl.uniform1f(un.layer,i*.14);
+        gl.uniform1f(un.bounce,jelly?f.spring:0);gl.uniform1f(un.activity,f.energy);gl.uniform1f(un.style,f.style);gl.uniform1f(un.layer,f.focused?-.36:i*.14);gl.uniform1f(un.pixelScale,f.size*canvas.width/w);
         gl.bindBuffer(gl.ARRAY_BUFFER,vb);attributes();gl.uniform1f(un.wire,0);
         if(progress>0){
-          if(jelly){drawRange(0,model.shellEnd);drawRange(model.stitchesEnd,model.indices.length);}
-          else drawRange(0,model.indices.length);
+          if(jelly){drawRange(0,model.shellEnd);drawRange(model.stitchesEnd,model.featuresEnd);}
+          else{
+            if(f.size*canvas.width/w<145){
+              drawRange(0,model.shellEnd);drawRange(model.distantStart,model.indices.length);
+              drawRange(model.stitchesEnd,f.size<70?model.featuresEnd:model.knitEnd);
+            }else drawRange(0,model.knitEnd);
+            const tier=f.size>225?2:f.size>95?1:0;
+            gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+            gl.depthMask(false);drawRange(model.knitEnd,model.pileEnds[tier]);gl.depthMask(true);gl.disable(gl.BLEND);
+          }
         }
         if(progress<.98){gl.bindBuffer(gl.ARRAY_BUFFER,wireBuffer);attributes();gl.uniform1f(un.wire,1);gl.drawArrays(gl.LINES,0,model.wires.length);}
       });
@@ -385,10 +501,28 @@ const KoiModel = (() => {
             continue;
           }
           const l=(.77+.20*(n[1]*m[4]+n[0]*m[1]+n[2]*m[7])+.15*d)*shade;
-          shapes.push({z:pos[2],draw(){const [x,y]=pos;const r=s*.076;
-            ctx.fillStyle='rgb('+rgb.map(v=>Math.max(0,Math.round(v*l))).join(',')+')';ctx.beginPath();ctx.ellipse(x,y,r,r*(.54+.46*Math.max(0,d)),.2,0,tau);ctx.fill();
-            ctx.beginPath();ctx.moveTo(x-r*.45,y-r*.25);ctx.quadraticCurveTo(x,y+r*.36,x+r*.44,y-r*.3);ctx.strokeStyle='rgba(66,44,25,.25)';ctx.lineWidth=Math.max(.5,s*.011);ctx.stroke();
-            ctx.strokeStyle='rgba(255,247,227,.38)';ctx.lineWidth=Math.max(.45,s*.006);ctx.beginPath();ctx.moveTo(x-r*.53,y-r*.17);ctx.quadraticCurveTo(x-r*.21,y-r*.14,x-r*.04,y+r*.15);ctx.stroke();}});
+          const cord=sample.path.map(p=>project(bend(p))),diameter=2*sample.r*s;
+          const tint=(gain)=>'rgb('+rgb.map(v=>Math.max(0,Math.min(255,Math.round(v*gain)))).join(',')+')';
+          shapes.push({z:pos[2],draw(){
+            ctx.beginPath();ctx.ellipse(pos[0],pos[1],s*.077,s*.077*(.54+.46*Math.max(0,d)),.2,0,tau);
+            ctx.fillStyle=tint(l*.77);ctx.fill();
+            ctx.lineCap="round";ctx.lineJoin="round";ctx.beginPath();
+            cord.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
+            ctx.lineWidth=diameter;ctx.strokeStyle=tint(l);ctx.stroke();
+            const interval=s>165?1:2;
+            ctx.beginPath();
+            for(let k=1;k<cord.length;k+=interval){
+              const [x,y]=cord[k],q=cord[k-1],dx=x-q[0],dy=y-q[1],len=Math.hypot(dx,dy)||1;
+              const ox=-dy/len*diameter*.30,oy=dx/len*diameter*.30;
+              ctx.moveTo(q[0]+ox,q[1]+oy);ctx.quadraticCurveTo(x+ox*.35,y+oy*.35,x-ox*.59,y-oy*.59);
+            }
+            ctx.lineWidth=Math.max(.36,diameter*.14);ctx.strokeStyle=tint(l*1.18+.04);ctx.stroke();
+            if(s>100&&Math.abs(hash(u*137+a))>.63){
+              const root=cord[4];ctx.beginPath();ctx.moveTo(root[0],root[1]);
+              ctx.quadraticCurveTo(root[0]+diameter*.7,root[1]-diameter*.8,root[0]+diameter*.95,root[1]-diameter*.36);
+              ctx.strokeStyle="rgba(183,159,126,.47)";ctx.lineWidth=Math.max(.45,s*.0018);ctx.stroke();
+            }
+          }});
         }
         for(const side of [-1,1]){
           const n=surfaceNormal(.137,side*1.15), p=project(bend(add(body(.137,side*1.15),mul(n,.065))));

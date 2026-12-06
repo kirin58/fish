@@ -17,7 +17,7 @@
   const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
   let w=1,h=1,time=0,last=0,view="studio",tool="hand",setting="studio",pattern=0,count=1;
   let yaw=.42,pitch=.51,targetYaw=yaw,targetPitch=pitch,zoom=1,targetZoom=1,focus=0,targetFocus=0;
-  let replay=-1,drag=null,lastDash=-10,activeFish=0,material="yarn";
+  let replay=-1,drag=null,lastDash=-10,activeFish=0,material="yarn",macroZoom=3.5;
   const fish=Array.from({length:3},(_,i)=>({x:0,y:0,offsetX:0,offsetY:0,phase:i*2.14,style:0,energy:0,touch:0,touchX:0,spring:0,velocity:0,yaw:0,index:i,scale:1,size:1}));
   let visible=[],pellets=[],rings=[],wake=[];
   const randSeed=n=>{const x=Math.sin(n*52.27+6.8)*41370;return x-Math.floor(x);};
@@ -65,7 +65,8 @@
     material=value;const jelly=value==="jelly";
     el("materialName").textContent=jelly?"Jelly":"Plush";
     el("fishTitle").textContent=jelly?"ปลาคาร์ฟเจลลี่":"ปลาคาร์ฟไหมพรม";
-    el("detailView").textContent=jelly?"ซูมเนื้อเจลลี่":"ซูมลายถัก";
+    el("detailView").textContent=jelly?"ซูมเนื้อเจลลี่":"มาโครเส้นไหม";
+    if(view==="crochet")chooseView(view);
     syncReplayButton();
     el("hint").textContent=toolHint();fish.forEach(f=>{f.spring=0;f.velocity=jelly?1.7:0;f.touch=0;});
     say("เลือก"+el("fishTitle").textContent);
@@ -74,9 +75,14 @@
   bind("patterns",value=>{pattern=Number(value);fish.forEach((f,i)=>f.style=(pattern+i)%pal.length);el("patternTag").textContent=pal[pattern][0];say("เลือกลาย "+pal[pattern][0]);});
   bind("count",value=>{count=Number(value);activeFish=Math.min(activeFish,count-1);say("ปลา "+count+" ตัว");});
   function chooseView(v){view=v;
-    const options={studio:[.42,.51,1,0],top:[.15,1.49,.96,0],belly:[.35,-1.26,1.02,0],head:[.86,.19,1.49,.63],crochet:[.17,.24,1.85,.13]};
+    const options={studio:[.42,.51,1,0],top:[.15,1.49,.96,0],belly:[.35,-1.26,1.02,0],head:[.86,.19,1.49,.63],crochet:material==="yarn"?[.18,.32,macroZoom,.34]:[.17,.24,1.85,.13]};
     [targetYaw,targetPitch,targetZoom,targetFocus]=options[v];el("view").value=v;
+    const macro=v==="crochet"&&material==="yarn";el("macroControl").hidden=!macro;stage.classList.toggle("macro",macro);
   }
+  el("macroZoom").oninput=e=>{
+    macroZoom=clamp(Number(e.target.value),2,6);el("macroValue").textContent=macroZoom+"×";
+    if(view==="crochet"&&material==="yarn")targetZoom=macroZoom;
+  };
   el("view").onchange=e=>chooseView(e.target.value);
   function dash(){
     lastDash=time;fish.slice(0,count).forEach((f,i)=>{f.energy=2.4;kick(f,-2.1);f.offsetX-=.035*(i+1);});
@@ -144,10 +150,12 @@
     const baseSize=Math.min(w*(w<650?.205:.174),h*.43);
     visible=fish.slice(0,count);
     for(const f of visible){
-      const [nx,ny,scale]=schoolLayout(f.index),swim=time*.34*motion+f.phase;
+      const inspecting=view==="crochet"&&material==="yarn";
+      f.focused=inspecting&&f.index===activeFish;
+      const [nx,ny,scale]=f.focused?[.51,.55,1]:schoolLayout(f.index),swim=time*.34*motion+f.phase;
       const hold=drag?.f===f&&drag.mode==="hand";
       const follow=pellets[0],canFeed=follow&&follow.age>.22&&!hold;
-      f.size=baseSize*scale*zoom;
+      f.size=baseSize*scale*(inspecting&&!f.focused?1:zoom);
       const swimYaw=.11*Math.sin(swim)+f.index*.15;
       const tilt=(w<650?.12:.072)+.035*Math.sin(swim+.5)+f.index*.07;
       let goalYaw=0;
